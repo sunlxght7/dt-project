@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#070c16">
+    <title>Driver Drowsiness Detection | Fleet Monitor</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #070c16;
+            --panel: #0d1523;
+            --panel-raised: #111c2c;
+            --line: rgba(145, 169, 202, .13);
+            --muted: #8291a8;
+            --text: #edf5ff;
+            --blue: #4a9eff;
+            --cyan: #45d9e8;
+            --green: #41d6a1;
+            --amber: #ffbf5b;
+            --red: #ff647c;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-width: 320px;
+            min-height: 100vh;
+            color: var(--text);
+            background:
+                radial-gradient(ellipse at 76% -14%, rgba(32, 107, 191, .19), transparent 35%),
+                radial-gradient(ellipse at 0% 40%, rgba(20, 72, 120, .10), transparent 32%),
+                var(--bg);
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
+            letter-spacing: .01em;
+        }
+
+        button, input { font: inherit; }
+        button { color: inherit; }
+
+        .shell { max-width: 1480px; margin: 0 auto; padding: 28px 34px 36px; }
+        .topbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 30px; }
+        .brand { display: flex; align-items: center; gap: 14px; }
+        .brand-mark {
+            display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;
+            color: var(--cyan); background: linear-gradient(145deg, rgba(69,217,232,.16), rgba(74,158,255,.08));
+            border: 1px solid rgba(69,217,232,.25); box-shadow: 0 0 28px rgba(69,217,232,.08);
+        }
+        .brand-mark svg { width: 25px; height: 25px; }
+        .eyebrow { color: var(--cyan); font-size: 10px; font-weight: 750; letter-spacing: .17em; text-transform: uppercase; }
+        h1 { margin: 4px 0 0; font-size: clamp(20px, 2.4vw, 27px); letter-spacing: -.035em; }
+        .topbar-right { display: flex; align-items: center; gap: 12px; }
+        .live-pill, .backend-pill {
+            display: inline-flex; align-items: center; gap: 9px; padding: 9px 13px;
+            border: 1px solid var(--line); border-radius: 30px; background: rgba(14, 24, 39, .75);
+            color: #c9d6e8; font-size: 12px; white-space: nowrap;
+        }
+        .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); animation: pulse 1.8s infinite; }
+        .backend-pill .live-dot { background: var(--amber); box-shadow: 0 0 12px var(--amber); }
+        .backend-pill.online .live-dot { background: var(--green); box-shadow: 0 0 12px var(--green); }
+        .backend-pill.offline .live-dot { background: var(--red); box-shadow: 0 0 12px var(--red); animation: none; }
+
+        .intro { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin: 4px 0 22px; }
+        .intro h2 { margin: 0; font-size: clamp(25px, 3.2vw, 36px); letter-spacing: -.045em; }
+        .intro p { color: var(--muted); margin: 8px 0 0; font-size: 13px; }
+        .session-label { color: #71819a; font-size: 11px; text-align: right; line-height: 1.7; }
+        .session-label strong { display: block; color: #b6c4d9; font-size: 12px; font-weight: 600; }
+
+        .alert-banner {
+            display: none; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 18px;
+            border-radius: 13px; border: 1px solid rgba(255,100,124,.4);
+            background: linear-gradient(90deg, rgba(130,32,55,.34), rgba(80,26,47,.16));
+            color: #ffe3e8; animation: alertIn .25s ease-out;
+        }
+        .alert-banner.show { display: flex; }
+        .alert-banner.recorded { border-color: rgba(255,191,91,.38); background: rgba(105,71,26,.17); color: #ffe8c2; }
+        .alert-symbol { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: 10px; background: rgba(255,100,124,.16); color: var(--red); font-size: 18px; font-weight: 800; }
+        .alert-banner.recorded .alert-symbol { color: var(--amber); background: rgba(255,191,91,.13); }
+        .alert-copy strong { display: block; font-size: 13px; letter-spacing: .04em; }
+        .alert-copy span { display: block; margin-top: 3px; color: #d7adba; font-size: 11px; }
+        .alert-banner.recorded .alert-copy span { color: #dbc49f; }
+
+        .overview { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(270px, .75fr); gap: 18px; margin-bottom: 18px; }
+        .panel, .metric-card {
+            background: linear-gradient(145deg, rgba(15,25,41,.96), rgba(11,19,32,.96));
+            border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 14px 36px rgba(0,0,0,.14);
+        }
+        .monitor-card { position: relative; overflow: hidden; min-height: 215px; padding: 23px 26px; }
+        .monitor-card::after { content: ""; position: absolute; width: 270px; height: 270px; right: -80px; top: -165px; border-radius: 50%; border: 1px solid rgba(69,217,232,.08); box-shadow: 0 0 0 28px rgba(69,217,232,.018), 0 0 0 58px rgba(69,217,232,.013); pointer-events: none; }
+        .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+        .section-title { margin: 0; color: #c9d7e9; font-size: 12px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+        .state-chip { display: inline-flex; align-items: center; gap: 7px; color: var(--green); font-size: 10px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+        .state-chip::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; box-shadow: 0 0 9px currentColor; }
+        .state-chip.brief, .state-chip.prolonged { color: var(--amber); }
+        .state-chip.alert, .state-chip.high { color: var(--red); }
+        .state-chip.warning { color: var(--amber); }
+        .state-chip.low { color: #a8d873; }
+        .monitor-main { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-top: 26px; }
+        .eye-readout { display: flex; align-items: center; gap: 18px; }
+        .eye-icon {
+            display: grid; place-items: center; width: 62px; height: 62px; border-radius: 18px;
+            color: var(--green); background: rgba(65,214,161,.08); border: 1px solid rgba(65,214,161,.17);
+            transition: color .25s, background .25s, border-color .25s, box-shadow .25s;
+        }
+        .eye-icon svg { width: 33px; height: 33px; }
+        .eye-icon.closed { color: var(--amber); background: rgba(255,191,91,.09); border-color: rgba(255,191,91,.2); }
+        .eye-icon.alert { color: var(--red); background: rgba(255,100,124,.12); border-color: rgba(255,100,124,.31); box-shadow: 0 0 25px rgba(255,100,124,.1); }
+        .eye-label { color: #8291a8; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
+        .eye-state { margin-top: 5px; font-size: clamp(24px, 3vw, 34px); font-weight: 700; letter-spacing: -.04em; }
+        .eye-state.closed { color: var(--amber); }
+        .eye-state.alert { color: var(--red); }
+        .timer-block { min-width: 150px; text-align: right; }
+        .timer-label { color: var(--muted); font-size: 11px; }
+        .timer-value { margin-top: 5px; color: #f0f7ff; font-variant-numeric: tabular-nums; font-size: clamp(28px, 3.5vw, 39px); font-weight: 650; letter-spacing: -.045em; }
+        .timer-value.active { color: var(--amber); }
+        .timer-value.alert { color: var(--red); text-shadow: 0 0 24px rgba(255,100,124,.25); }
+        .threshold-track { position: relative; height: 4px; margin-top: 20px; border-radius: 5px; background: #1b2a3d; overflow: hidden; }
+        .threshold-fill { width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--amber), var(--red)); transition: width .15s linear; }
+        .threshold-caption { display: flex; justify-content: space-between; margin-top: 8px; color: #71819a; font-size: 10px; }
+        .threshold-caption strong { color: #a7b6ca; font-weight: 550; }
+        .threshold-control { display: flex; flex-direction: column; justify-content: space-between; padding: 22px; }
+        .threshold-control p { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 10px 0 18px; }
+        .threshold-input-wrap { display: flex; align-items: center; gap: 10px; }
+        .threshold-input-wrap input { width: 105px; padding: 12px 12px; outline: none; color: var(--text); border-radius: 9px; border: 1px solid rgba(74,158,255,.26); background: #09111e; font-size: 18px; font-weight: 650; }
+        .threshold-input-wrap input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(69,217,232,.08); }
+        .threshold-input-wrap span { color: var(--muted); font-size: 12px; }
+        .hint { margin-top: 12px; color: #71819a; font-size: 10px; }
+
+        .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+        .metric-card { min-height: 112px; padding: 17px 18px; }
+        .metric-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+        .metric-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--blue); background: rgba(74,158,255,.1); font-size: 14px; }
+        .metric-value { margin-top: 12px; font-size: 24px; font-weight: 650; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+        .metric-note { margin-top: 3px; color: #65758d; font-size: 10px; }
+        .metric-card.alert-metric .metric-icon { color: var(--red); background: rgba(255,100,124,.09); }
+
+        .lower-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(290px, .9fr); gap: 18px; }
+        .chart-panel, .history-panel { padding: 21px 22px; }
+        .panel-subtitle { margin: 5px 0 0; color: #71819a; font-size: 10px; }
+        .chart-legend { display: flex; align-items: center; gap: 16px; color: #8898ae; font-size: 10px; }
+        .legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+        .legend-line { width: 15px; height: 2px; background: var(--cyan); box-shadow: 0 0 7px var(--cyan); }
+        .legend-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+        .chart-wrap { position: relative; height: 220px; margin-top: 18px; }
+        #activityChart { display: block; width: 100%; height: 100%; }
+        .history-list { display: flex; flex-direction: column; gap: 0; max-height: 250px; margin: 16px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+        .history-empty { display: grid; place-items: center; min-height: 125px; color: #71819a; font-size: 11px; text-align: center; }
+        .history-item { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid rgba(145,169,202,.08); }
+        .history-item > div:last-child { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+        .history-item:first-child { border-top: 0; }
+        .history-alert-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: var(--red); background: rgba(255,100,124,.1); font-size: 12px; font-weight: 800; }
+        .history-alert-icon.normal { color: var(--green); background: rgba(65,214,161,.08); }
+        .history-title { color: #d9e4f2; font-size: 11px; font-weight: 600; }
+        .history-detail { margin-top: 3px; color: #71819a; font-size: 10px; }
+        .history-time { color: #8b9bb1; font-size: 10px; white-space: nowrap; }
+        .risk-panel { padding: 22px 24px; }
+        .risk-readout { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 20px 0 12px; }
+        .risk-level { font-size: 27px; font-weight: 700; letter-spacing: -.04em; }
+        .risk-level.normal { color: var(--green); }
+        .risk-level.low { color: #a8d873; }
+        .risk-level.warning { color: var(--amber); }
+        .risk-level.high { color: var(--red); }
+        .risk-index { color: #8798ae; font-size: 11px; font-variant-numeric: tabular-nums; }
+        .risk-meter { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+        .risk-meter span { height: 7px; border-radius: 5px; background: #1c2b3d; transition: background .3s, box-shadow .3s; }
+        .risk-meter span.active:nth-child(-n+3) { background: var(--green); }
+        .risk-meter span.active:nth-child(n+4):nth-child(-n+6) { background: #a8d873; }
+        .risk-meter span.active:nth-child(n+7):nth-child(-n+8) { background: var(--amber); }
+        .risk-meter span.active:nth-child(n+9) { background: var(--red); box-shadow: 0 0 10px rgba(255,100,124,.35); }
+        .risk-description { margin-top: 13px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+        .risk-evidence { margin-top: 9px; color: #71819a; font-size: 10px; }
+        .config-panel { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 20px; margin-bottom: 18px; padding: 19px 22px; }
+        .config-copy p { margin: 6px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+        .config-field label { display: block; margin-bottom: 8px; color: #9aabc0; font-size: 10px; }
+        .config-field input, .config-field select { width: 100%; padding: 10px 11px; color: var(--text); border: 1px solid rgba(74,158,255,.25); border-radius: 8px; outline: none; background: #09111e; }
+        .config-field input:focus, .config-field select:focus { border-color: var(--cyan); }
+        .config-note { color: #71819a; font-size: 10px; line-height: 1.5; }
+        .severity-badge { display: inline-block; padding: 4px 7px; border-radius: 6px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+        .severity-badge.normal { color: #9edfc7; background: rgba(65,214,161,.08); }
+        .severity-badge.low { color: #c9e8a4; background: rgba(168,216,115,.1); }
+        .severity-badge.warning { color: #ffda98; background: rgba(255,191,91,.1); }
+        .severity-badge.high { color: #ffb6c1; background: rgba(255,100,124,.12); }
+        .disclaimer { margin: 14px 0 0; padding: 12px 14px; border: 1px solid rgba(74,158,255,.13); border-radius: 10px; color: #8fa2bb; background: rgba(40,78,123,.1); font-size: 10px; line-height: 1.55; }
+        .disclaimer strong { color: #b7d8f6; }
+        .alert-banner.high-risk { border-color: rgba(255,100,124,.65); background: linear-gradient(90deg, rgba(142,25,53,.52), rgba(78,20,43,.32)); box-shadow: 0 0 28px rgba(255,72,106,.13); }
+        .alert-banner.high-risk .alert-symbol { animation: alertPulse .9s infinite; }
+
+        .controls { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 18px; padding: 16px 19px; }
+        .controls-copy strong { display: block; color: #cbd9eb; font-size: 11px; }
+        .controls-copy span { display: block; margin-top: 4px; color: #71819a; font-size: 10px; }
+        .button-row { display: flex; flex-wrap: wrap; gap: 9px; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 9px; background: #111c2c; color: #c8d6e8; font-size: 10px; font-weight: 650; cursor: pointer; transition: background .2s, border .2s, transform .2s; }
+        .btn:hover { transform: translateY(-1px); border-color: rgba(74,158,255,.4); background: #17263a; }
+        .btn:disabled { opacity: .55; cursor: wait; transform: none; }
+        .btn-primary { border-color: rgba(74,158,255,.33); background: rgba(42,112,193,.18); color: #b9dcff; }
+        .btn-danger { border-color: rgba(255,100,124,.2); color: #e5a8b2; }
+        .btn svg { width: 14px; height: 14px; }
+        .footer { margin-top: 18px; color: #54647a; font-size: 10px; text-align: center; }
+
+        @keyframes pulse { 50% { opacity: .45; box-shadow: 0 0 3px currentColor; } }
+        @keyframes alertIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes alertPulse { 50% { box-shadow: 0 0 19px rgba(255,100,124,.45); } }
+        @media (max-width: 900px) {
+            .shell { padding: 23px 20px 30px; }
+            .overview, .lower-grid { grid-template-columns: 1fr; }
+            .threshold-control { min-height: 155px; }
+            .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .config-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 560px) {
+            .shell { padding: 17px 13px 24px; }
+            .topbar { align-items: flex-start; margin-bottom: 24px; }
+            .brand { gap: 10px; }
+            .brand-mark { width: 40px; height: 40px; }
+            .topbar-right { flex-direction: column; align-items: flex-end; gap: 7px; }
+            .live-pill, .backend-pill { padding: 7px 10px; font-size: 10px; }
+            .intro { align-items: flex-start; }
+            .session-label { display: none; }
+            .monitor-card { padding: 19px 17px; }
+            .monitor-main { align-items: flex-start; }
+            .eye-readout { gap: 11px; }
+            .eye-icon { width: 48px; height: 48px; border-radius: 14px; }
+            .eye-icon svg { width: 27px; height: 27px; }
+            .timer-block { min-width: 90px; }
+            .timer-value { font-size: 29px; }
+            .threshold-control, .chart-panel, .history-panel { padding: 18px 16px; }
+            .chart-legend { gap: 9px; font-size: 9px; }
+            .chart-wrap { height: 185px; }
+            .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .config-panel { grid-template-columns: 1fr; gap: 14px; }
+            .controls { align-items: flex-start; flex-direction: column; padding: 15px; }
+            .button-row { width: 100%; }
+            .btn { flex: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+        }
+    </style>
+</head>
+<body>
+    <main class="shell">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                        <path d="M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z"/>
+                        <circle cx="12" cy="12" r="2.7"/>
+                        <path d="M12 2v2M4.9 4.9l1.4 1.4M2 12h2"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="eyebrow">Driver safety systems</div>
+                    <h1>NeuroDrive <span style="color:#6e829d;font-weight:450">/ Monitor</span></h1>
+                </div>
+            </div>
+            <div class="topbar-right">
+                <div class="live-pill"><span class="live-dot"></span> LIVE MONITORING</div>
+                <div class="backend-pill" id="backendPill"><span class="live-dot"></span><span id="connection">CONNECTING</span></div>
+            </div>
+        </header>
+
+        <section class="intro">
+            <div>
+                <h2>Driver Drowsiness Detection</h2>
+                <p>Live eye-state sensing · rolling pattern analysis · prototype safety monitor</p>
+            </div>
+            <div class="session-label">MONITORING SESSION<strong id="sessionTime">00:00:00</strong></div>
+        </section>
+
+        <div class="alert-banner" id="alertBanner" role="status" aria-live="assertive">
+            <div class="alert-symbol" id="alertSymbol">!</div>
+            <div class="alert-copy"><strong id="alertTitle">HIGH-RISK PATTERN DETECTED</strong><span id="alertMessage">Repeated abnormal closure patterns detected. This is a sensor-based prototype signal, not a diagnosis.</span></div>
+        </div>
+
+        <section class="overview" aria-label="Live eye monitoring">
+            <article class="panel monitor-card">
+                <div class="panel-head">
+                    <h2 class="section-title">Live eye status</h2>
+                    <span class="state-chip" id="stateChip">NORMAL</span>
+                </div>
+                <div class="monitor-main">
+                    <div class="eye-readout">
+                        <div class="eye-icon" id="eyeIcon" aria-hidden="true">
+                            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <path d="M3 16s4.5-8 13-8 13 8 13 8-4.5 8-13 8S3 16 3 16Z"/>
+                                <circle cx="16" cy="16" r="4"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="eye-label">Sensor reading</div>
+                            <div class="eye-state" id="eyeState">Waiting...</div>
+                        </div>
+                    </div>
+                    <div class="timer-block">
+                        <div class="timer-label">Current continuous closure</div>
+                        <div class="timer-value" id="closureTimer">0.00<span style="font-size:.48em;color:#8191a8"> s</span></div>
+                    </div>
+                </div>
+                <div class="threshold-track" aria-hidden="true"><div class="threshold-fill" id="thresholdFill"></div></div>
+                <div class="threshold-caption"><span id="closurePhase">Waiting for sensor</span><strong id="thresholdCaption">Prolonged threshold · 4.0 s</strong></div>
+            </article>
+            <article class="panel risk-panel" aria-live="polite">
+                <div class="panel-head"><h2 class="section-title">Pattern risk indicator</h2><span style="color:var(--cyan);font-size:10px">60 SEC WINDOW</span></div>
+                <div class="risk-readout"><strong class="risk-level normal" id="riskLevel">Normal</strong><span class="risk-index">Pattern index <strong id="riskIndex">0 / 100</strong></span></div>
+                <div class="risk-meter" id="riskMeter" aria-label="Heuristic pattern risk index">
+                    <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <div class="risk-description" id="riskDescription">No concerning closure pattern observed.</div>
+                <div class="risk-evidence" id="riskEvidence">0 closures · 0 prolonged in the last minute</div>
+            </article>
+        </section>
+
+        <section class="panel config-panel" aria-label="Detection configuration">
+            <div class="config-copy">
+                <h2 class="section-title">Detection configuration</h2>
+                <p>Risk is estimated from closure patterns in a rolling 60-second window. A single closure can never produce High Risk.</p>
+            </div>
+            <div class="config-field">
+                <label for="thresholdInput">Prolonged-closure threshold (seconds)</label>
+                <input id="thresholdInput" type="number" min="3" max="10" step="0.5" value="4.0">
+            </div>
+            <div class="config-field">
+                <label for="sensitivitySelect">Pattern sensitivity</label>
+                <select id="sensitivitySelect">
+                    <option value="conservative">Conservative</option>
+                    <option value="balanced" selected>Balanced</option>
+                    <option value="sensitive">Sensitive</option>
+                </select>
+                <div class="config-note" id="sensitivityHint">Balanced · repeated abnormal closures required</div>
+            </div>
+        </section>
+
+        <section class="metrics" aria-label="Monitoring statistics">
+            <article class="metric-card">
+                <div class="metric-top"><span>Total closures</span><span class="metric-icon">⌁</span></div>
+                <div class="metric-value" id="closureCount">0</div>
+                <div class="metric-note">Eye-closed transitions</div>
+            </article>
+            <article class="metric-card">
+                <div class="metric-top"><span>Prolonged closures</span><span class="metric-icon">◷</span></div>
+                <div class="metric-value" id="prolongedCount">0</div>
+                <div class="metric-note">Over effective duration threshold</div>
+            </article>
+            <article class="metric-card alert-metric">
+                <div class="metric-top"><span>High-risk episodes</span><span class="metric-icon">!</span></div>
+                <div class="metric-value" id="alertCount">0</div>
+                <div class="metric-note">Accumulated pattern evidence</div>
+            </article>
+            <article class="metric-card">
+                <div class="metric-top"><span>Longest closure</span><span class="metric-icon">⌁</span></div>
+                <div class="metric-value" id="longestClosure">0.00 s</div>
+                <div class="metric-note">This monitoring session</div>
+            </article>
+            <article class="metric-card">
+                <div class="metric-top"><span>Last high-risk event</span><span class="metric-icon">◷</span></div>
+                <div class="metric-value" id="lastAlert" style="font-size:17px">—</div>
+                <div class="metric-note" id="lastAlertDate">No high-risk event</div>
+            </article>
+        </section>
+
+        <section class="lower-grid">
+            <article class="panel chart-panel">
+                <div class="panel-head">
+                    <div><h2 class="section-title">Eye closure activity</h2><p class="panel-subtitle">Live duration trace · recent 60 seconds</p></div>
+                    <div class="chart-legend"><span class="legend-item"><i class="legend-line"></i> Closure</span><span class="legend-item"><i class="legend-dot"></i> High risk</span></div>
+                </div>
+                <div class="chart-wrap"><canvas id="activityChart" role="img" aria-label="Live graph of eye closure duration and high-risk pattern flags"></canvas></div>
+            </article>
+            <article class="panel history-panel">
+                <div class="panel-head"><div><h2 class="section-title">Detection history</h2><p class="panel-subtitle">Closure observations with pattern severity</p></div><span class="state-chip" id="historyCount">0 EVENTS</span></div>
+                <ul class="history-list" id="historyList"><li class="history-empty">No closures recorded yet.<br>Normal blinks are counted, not labeled drowsiness.</li></ul>
+            </article>
+        </section>
+
+        <section class="panel controls">
+            <div class="controls-copy"><strong>Simulation controls</strong><span>Exercise blink filtering, prolonged closures and repeated-pattern risk</span></div>
+            <div class="button-row">
+                <button class="btn" id="simulateBlink" type="button">Simulate normal blink</button>
+                <button class="btn btn-primary" id="simulateClosed" type="button">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z"/><path d="M5 5l10 10"/></svg>
+                    Simulate eyes closed
+                </button>
+                <button class="btn" id="simulateOpen" type="button">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Z"/><circle cx="10" cy="10" r="2"/></svg>
+                    Simulate eyes open
+                </button>
+                <button class="btn" id="simulateRepeated" type="button">Run repeated-closure pattern</button>
+                <button class="btn btn-danger" id="resetStats" type="button">Reset statistics</button>
+                <button class="btn" id="clearHistory" type="button">Clear history</button>
+            </div>
+        </section>
+        <p class="disclaimer"><strong>Prototype limitation:</strong> The binary IR sensor reports only open/closed state. This dashboard flags duration and repetition patterns for demonstration; it cannot reliably determine sleepiness or diagnose drowsiness. Camera-based eye tracking and validated clinical/driver-monitoring metrics are required for a real drowsiness assessment.</p>
+        <footer class="footer">NeuroDrive driver monitoring prototype · Sensor state 1 = eyes closed · risk index is a heuristic, not a probability</footer>
+    </main>
+
+    <script>
+        "use strict";
+
+        const POLL_INTERVAL_MS = 200;
+        const CHART_INTERVAL_MS = 1000;
+        const MAX_CHART_POINTS = 60;
+        const RISK_WINDOW_MS = 60_000;
+        const sensitivityProfiles = {
+            conservative: { durationFactor: 1.25, highEvents: 4, frequentClosures: 36 },
+            balanced: { durationFactor: 1, highEvents: 3, frequentClosures: 30 },
+            sensitive: { durationFactor: 0.85, highEvents: 2, frequentClosures: 24 }
+        };
+        const history = [];
+        const closureEvents = [];
+        const chartPoints = [];
+        let pendingChartClosure = null;
+        let previousChartEpisodeCount = 0;
+        let lastReading = null;
+        let closedSince = null;
+        let normalActivitySince = null;
+        let activeClosureCountedProlonged = false;
+        let highRiskEpisodeActive = false;
+        let closureCount = 0;
+        let prolongedCount = 0;
+        let drowsinessEpisodes = 0;
+        let longestClosureMs = 0;
+        let sessionStartedAt = Date.now();
+        let lastAlertBannerAt = null;
+        let simulationBusy = false;
+
+        const elements = {
+            backendPill: document.getElementById("backendPill"),
+            connection: document.getElementById("connection"),
+            stateChip: document.getElementById("stateChip"),
+            eyeIcon: document.getElementById("eyeIcon"),
+            eyeState: document.getElementById("eyeState"),
+            closureTimer: document.getElementById("closureTimer"),
+            closurePhase: document.getElementById("closurePhase"),
+            thresholdFill: document.getElementById("thresholdFill"),
+            thresholdCaption: document.getElementById("thresholdCaption"),
+            thresholdInput: document.getElementById("thresholdInput"),
+            sensitivitySelect: document.getElementById("sensitivitySelect"),
+            sensitivityHint: document.getElementById("sensitivityHint"),
+            alertBanner: document.getElementById("alertBanner"),
+            alertTitle: document.getElementById("alertTitle"),
+            alertMessage: document.getElementById("alertMessage"),
+            alertSymbol: document.getElementById("alertSymbol"),
+            sessionTime: document.getElementById("sessionTime"),
+            longestClosure: document.getElementById("longestClosure"),
+            closureCount: document.getElementById("closureCount"),
+            prolongedCount: document.getElementById("prolongedCount"),
+            alertCount: document.getElementById("alertCount"),
+            lastAlert: document.getElementById("lastAlert"),
+            lastAlertDate: document.getElementById("lastAlertDate"),
+            historyList: document.getElementById("historyList"),
+            historyCount: document.getElementById("historyCount"),
+            chart: document.getElementById("activityChart"),
+            riskLevel: document.getElementById("riskLevel"),
+            riskIndex: document.getElementById("riskIndex"),
+            riskMeter: document.getElementById("riskMeter"),
+            riskDescription: document.getElementById("riskDescription"),
+            riskEvidence: document.getElementById("riskEvidence"),
+            simulateBlink: document.getElementById("simulateBlink"),
+            simulateClosed: document.getElementById("simulateClosed"),
+            simulateOpen: document.getElementById("simulateOpen"),
+            simulateRepeated: document.getElementById("simulateRepeated")
+        };
+
+        function thresholdSeconds() {
+            const value = Number(elements.thresholdInput.value);
+            if (!Number.isFinite(value)) return 4;
+            return Math.min(10, Math.max(3, value));
+        }
+
+        function effectiveThresholdSeconds() {
+            return thresholdSeconds() * sensitivityProfiles[elements.sensitivitySelect.value].durationFactor;
+        }
+
+        function formatDuration(milliseconds) {
+            const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+            const hours = Math.floor(totalSeconds / 3600);
+            const minutes = Math.floor((totalSeconds % 3600) / 60);
+            const seconds = totalSeconds % 60;
+            return [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+        }
+
+        function formatClock(date) {
+            return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        }
+
+        function setConnection(online) {
+            elements.backendPill.classList.toggle("online", online);
+            elements.backendPill.classList.toggle("offline", !online);
+            elements.connection.textContent = online ? "ONLINE" : "OFFLINE";
+        }
+
+        function getClosedDuration(now) {
+            return closedSince === null ? 0 : Math.max(0, now - closedSince);
+        }
+
+        function showHighRiskBanner(recorded) {
+            elements.alertBanner.classList.add("show");
+            elements.alertBanner.classList.toggle("recorded", recorded);
+            elements.alertBanner.classList.toggle("high-risk", !recorded);
+            elements.alertSymbol.textContent = recorded ? "✓" : "!";
+            elements.alertTitle.textContent = recorded ? "HIGH-RISK PATTERN RECORDED" : "HIGH-RISK PATTERN DETECTED";
+            elements.alertMessage.textContent = recorded
+                ? "Repeated prolonged closures were observed. This heuristic is not a drowsiness diagnosis."
+                : "Accumulated closure evidence crossed the high-risk threshold. Consider a safe driver check.";
+        }
+
+        function renderHistory() {
+            elements.historyCount.textContent = `${history.length} EVENT${history.length === 1 ? "" : "S"}`;
+            if (history.length === 0) {
+                elements.historyList.innerHTML = '<li class="history-empty">No closures recorded yet.<br>Normal blinks are counted, not labeled drowsiness.</li>';
+                return;
+            }
+
+            elements.historyList.replaceChildren();
+            history.slice(0, 30).forEach(item => {
+                const row = document.createElement("li");
+                row.className = "history-item";
+                const icon = document.createElement("span");
+                icon.className = `history-alert-icon${item.type === "closure" && item.severity === "normal" ? " normal" : ""}`;
+                icon.textContent = item.type === "risk" ? "!" : "•";
+                const detail = document.createElement("div");
+                const title = document.createElement("div");
+                title.className = "history-title";
+                title.textContent = item.type === "risk" ? "High-risk pattern flag" : "Eye closure observed";
+                const subtitle = document.createElement("div");
+                subtitle.className = "history-detail";
+                subtitle.textContent = item.type === "risk"
+                    ? item.detail
+                    : `Closed ${(item.durationMs / 1000).toFixed(2)} s${item.prolonged ? " · prolonged" : " · brief blink"}`;
+                detail.append(title, subtitle);
+                const severity = document.createElement("span");
+                severity.className = `severity-badge ${item.severity}`;
+                severity.textContent = item.severity;
+                const time = document.createElement("time");
+                time.className = "history-time";
+                time.dateTime = item.time.toISOString();
+                time.textContent = formatClock(item.time);
+                const meta = document.createElement("div");
+                meta.append(severity, time);
+                row.append(icon, detail, meta);
+                elements.historyList.append(row);
+            });
+        }
+
+        function markActiveProlonged(now) {
+            if (closedSince === null || activeClosureCountedProlonged) return;
+            if (getClosedDuration(now) < effectiveThresholdSeconds() * 1000) return;
+            activeClosureCountedProlonged = true;
+            prolongedCount += 1;
+            elements.prolongedCount.textContent = String(prolongedCount);
+        }
+
+        function assessPattern(now) {
+            const profile = sensitivityProfiles[elements.sensitivitySelect.value];
+            const thresholdMs = effectiveThresholdSeconds() * 1000;
+            const recent = closureEvents.filter(event => now - event.time.getTime() <= RISK_WINDOW_MS);
+            if (closedSince !== null) {
+                const activeDuration = getClosedDuration(now);
+                if (activeDuration > 0) {
+                    recent.push({ time: new Date(now), durationMs: activeDuration });
+                }
+            }
+
+            const prolonged = recent.filter(event => event.durationMs >= thresholdMs);
+            const veryLong = prolonged.filter(event => event.durationMs >= thresholdMs * 1.75).length;
+            let level = "normal";
+
+            // High Risk always requires repeated prolonged closures; one long closure cannot trigger it.
+            if (prolonged.length >= profile.highEvents && prolonged.length >= 2 &&
+                (profile.highEvents >= 3 || veryLong > 0 || prolonged.length >= 3)) {
+                level = "high";
+            } else if (prolonged.length >= 2 || recent.length >= profile.frequentClosures) {
+                level = "warning";
+            } else if (prolonged.length >= 1 || recent.length >= 22) {
+                level = "low";
+            }
+
+            return { level, recent, prolonged, veryLong };
+        }
+
+        function renderRisk(now) {
+            markActiveProlonged(now);
+            const pattern = assessPattern(now);
+            let level = pattern.level;
+            const normalDuration = normalActivitySince === null ? 0 : now - normalActivitySince;
+            if (normalDuration >= 30_000) {
+                level = "normal";
+            } else if (normalDuration >= 15_000) {
+                if (level === "high") level = "warning";
+                else if (level === "warning") level = "low";
+                else if (level === "low") level = "normal";
+            }
+            const levelNames = { normal: "Normal", low: "Low Risk", warning: "Warning", high: "High Risk" };
+            const recovering = normalDuration >= 15_000 && pattern.level !== "normal";
+            const descriptions = {
+                normal: "No concerning closure pattern observed.",
+                low: "One prolonged closure or an elevated closure rate. Continue monitoring; this is not a drowsiness conclusion.",
+                warning: "Repeated prolonged closures or unusually frequent closures detected in the rolling window.",
+                high: "Multiple prolonged closures match the high-risk prototype rule. This is a pattern alert, not a diagnosis."
+            };
+            if (recovering && level !== "normal") {
+                descriptions[level] = "Normal eye activity is reducing risk; recent closure evidence remains in the monitoring window.";
+            } else if (normalDuration >= 30_000 && pattern.level !== "normal") {
+                descriptions.normal = "Normal eye activity has reduced the current risk level; earlier closures remain in the history.";
+            }
+            const levelIndexes = { normal: 5, low: 32, warning: 66, high: 92 };
+            const index = levelIndexes[level];
+            elements.riskLevel.textContent = levelNames[level];
+            elements.riskLevel.className = `risk-level ${level}`;
+            elements.riskIndex.textContent = `${index} / 100`;
+            elements.riskDescription.textContent = descriptions[level];
+            elements.riskEvidence.textContent =
+                `${pattern.recent.length} closures · ${pattern.prolonged.length} prolonged in the last minute`;
+            [...elements.riskMeter.children].forEach((segment, index) => {
+                segment.classList.toggle("active", index < Math.round(levelIndexes[level] / 10));
+            });
+
+            if (level === "high" && !highRiskEpisodeActive) {
+                highRiskEpisodeActive = true;
+                drowsinessEpisodes += 1;
+                const alertTime = new Date(now);
+                lastAlertBannerAt = now;
+                elements.alertCount.textContent = String(drowsinessEpisodes);
+                elements.lastAlert.textContent = formatClock(alertTime);
+                elements.lastAlertDate.textContent = alertTime.toLocaleDateString();
+                history.unshift({
+                    type: "risk",
+                    time: alertTime,
+                    severity: "high",
+                    detail: `${pattern.prolonged.length} prolonged closures within 60 seconds`
+                });
+                renderHistory();
+            } else if (pattern.level === "normal" && pattern.prolonged.length === 0) {
+                highRiskEpisodeActive = false;
+            }
+
+            if (level === "high") {
+                showHighRiskBanner(false);
+            } else if (lastAlertBannerAt !== null && now - lastAlertBannerAt < 7000) {
+                showHighRiskBanner(true);
+            } else {
+                elements.alertBanner.classList.remove("show", "high-risk");
+            }
+            return { ...pattern, level };
+        }
+
+        function renderStatus(now) {
+            const isClosed = lastReading === 1;
+            const durationMs = getClosedDuration(now);
+            const pattern = renderRisk(now);
+            const levelNames = { normal: "NORMAL", low: "LOW RISK", warning: "WARNING", high: "HIGH RISK" };
+            let stateText = levelNames[pattern.level];
+            let stateClass = pattern.level === "low" ? "brief" : pattern.level;
+            if (isClosed && pattern.level === "normal") {
+                stateText = durationMs >= effectiveThresholdSeconds() * 500 ? "PROLONGED CLOSURE" : "EYES CLOSED";
+                stateClass = "prolonged";
+            }
+
+            elements.stateChip.textContent = lastReading === null ? "CONNECTING" : stateText;
+            elements.stateChip.className = `state-chip ${stateClass}`;
+            elements.eyeState.textContent = lastReading === null ? "Waiting..." : (isClosed ? "Eyes closed" : "Eyes open");
+            elements.eyeState.className = `eye-state${isClosed ? " closed" : ""}${pattern.level === "high" ? " alert" : ""}`;
+            elements.eyeIcon.className = `eye-icon${isClosed ? " closed" : ""}${pattern.level === "high" ? " alert" : ""}`;
+            elements.closureTimer.textContent = `${(durationMs / 1000).toFixed(2)} s`;
+            elements.closureTimer.className = `timer-value${isClosed ? " active" : ""}${pattern.level === "high" ? " alert" : ""}`;
+            elements.closurePhase.textContent = lastReading === null
+                ? "Waiting for sensor"
+                : (isClosed ? "Timer resets when eyes reopen" : "Eyes open · timer reset");
+            elements.thresholdFill.style.width =
+                `${Math.min(100, (durationMs / (effectiveThresholdSeconds() * 1000)) * 100)}%`;
+            elements.thresholdCaption.textContent =
+                `Prolonged threshold · ${effectiveThresholdSeconds().toFixed(1)} s`;
+        }
+
+        function recordClosure(now) {
+            const durationMs = getClosedDuration(now);
+            markActiveProlonged(now);
+            longestClosureMs = Math.max(longestClosureMs, durationMs);
+            elements.longestClosure.textContent = `${(longestClosureMs / 1000).toFixed(2)} s`;
+            const event = {
+                type: "closure",
+                time: new Date(now),
+                durationMs,
+                prolonged: activeClosureCountedProlonged,
+                severity: "normal"
+            };
+            closedSince = null;
+            activeClosureCountedProlonged = false;
+            closureEvents.push(event);
+            const pattern = assessPattern(now);
+            event.severity = pattern.level;
+            pendingChartClosure = { duration: durationMs / 1000 };
+            history.unshift(event);
+            if (closureEvents.length > 500) closureEvents.shift();
+            if (history.length > 100) history.pop();
+            renderHistory();
+        }
+
+        // Keep sensor input separate from the pattern classifier so a camera adapter can replace this binary source later.
+        async function pollSensor() {
+            try {
+                const response = await fetch("/sensor", { cache: "no-store" });
+                if (!response.ok) throw new Error(`Sensor endpoint returned ${response.status}`);
+                const data = await response.json();
+                if (data.detected !== 0 && data.detected !== 1) {
+                    throw new Error("Sensor response must contain detected: 0 or 1");
+                }
+
+                setConnection(true);
+                const now = Date.now();
+                if (data.detected === 1 && lastReading !== 1) {
+                    closedSince = now;
+                    normalActivitySince = null;
+                    activeClosureCountedProlonged = false;
+                    closureCount += 1;
+                    elements.closureCount.textContent = String(closureCount);
+                } else if (data.detected === 0 && lastReading === 1) {
+                    recordClosure(now);
+                    normalActivitySince = now;
+                } else if (data.detected === 0 && lastReading === null) {
+                    normalActivitySince = now;
+                }
+                lastReading = data.detected;
+                renderStatus(now);
+                return true;
+            } catch (error) {
+                setConnection(false);
+                if (closedSince !== null) {
+                    longestClosureMs = Math.max(longestClosureMs, getClosedDuration(Date.now()));
+                    elements.longestClosure.textContent = `${(longestClosureMs / 1000).toFixed(2)} s`;
+                }
+                closedSince = null;
+                activeClosureCountedProlonged = false;
+                normalActivitySince = null;
+                lastReading = null;
+                renderStatus(Date.now());
+                elements.stateChip.textContent = "OFFLINE";
+                elements.eyeState.textContent = "Sensor offline";
+                elements.closurePhase.textContent = "Backend unavailable · retrying";
+                console.error("Unable to read sensor state:", error);
+                return false;
+            }
+        }
+
+        function wait(milliseconds) {
+            return new Promise(resolve => setTimeout(resolve, milliseconds));
+        }
+
+        async function setSimulatedEyeState(desiredState) {
+            if (!(await pollSensor())) throw new Error("Backend is unavailable");
+            if (lastReading === desiredState) return;
+            const response = await fetch("/toggle", { cache: "no-store" });
+            if (!response.ok) throw new Error(`Simulation endpoint returned ${response.status}`);
+            const data = await response.json();
+            if (data.detected !== desiredState) {
+                throw new Error("Sensor state changed during simulation; try again when hardware input is stable");
+            }
+            if (!(await pollSensor())) throw new Error("Backend is unavailable");
+        }
+
+        async function runSimulation(task) {
+            if (simulationBusy) return;
+            simulationBusy = true;
+            document.querySelectorAll(".button-row button").forEach(button => { button.disabled = true; });
+            try {
+                await task();
+            } catch (error) {
+                console.error("Simulation failed:", error);
+                elements.closurePhase.textContent = "Simulation failed · check backend or hardware input";
+            } finally {
+                simulationBusy = false;
+                document.querySelectorAll(".button-row button").forEach(button => { button.disabled = false; });
+            }
+        }
+
+        function renderStats(now) {
+            const elapsed = now - sessionStartedAt;
+            elements.sessionTime.textContent = formatDuration(elapsed);
+            if (closedSince !== null) {
+                longestClosureMs = Math.max(longestClosureMs, getClosedDuration(now));
+                elements.longestClosure.textContent = `${(longestClosureMs / 1000).toFixed(2)} s`;
+            }
+            renderStatus(now);
+        }
+
+        function drawChart() {
+            const canvas = elements.chart;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const ratio = window.devicePixelRatio || 1;
+            canvas.width = Math.round(rect.width * ratio);
+            canvas.height = Math.round(rect.height * ratio);
+            const ctx = canvas.getContext("2d");
+            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+            const width = rect.width;
+            const height = rect.height;
+            const left = 34, right = 10, top = 14, bottom = 23;
+            const plotWidth = width - left - right;
+            const plotHeight = height - top - bottom;
+            const maxSeconds = Math.max(effectiveThresholdSeconds() * 1.35, ...chartPoints.map(point => point.duration), 1);
+            ctx.clearRect(0, 0, width, height);
+
+            ctx.font = "9px Segoe UI, sans-serif";
+            ctx.textAlign = "right";
+            ctx.textBaseline = "middle";
+            for (let i = 0; i <= 3; i++) {
+                const y = top + plotHeight * i / 3;
+                ctx.strokeStyle = "rgba(145,169,202,.10)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(left, y);
+                ctx.lineTo(width - right, y);
+                ctx.stroke();
+                ctx.fillStyle = "#71819a";
+                ctx.fillText(`${(maxSeconds * (1 - i / 3)).toFixed(1)}s`, left - 7, y);
+            }
+
+            if (chartPoints.length === 0) return;
+            const thresholdY = top + plotHeight * (1 - effectiveThresholdSeconds() / maxSeconds);
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = "rgba(255,191,91,.45)";
+            ctx.beginPath();
+            ctx.moveTo(left, thresholdY);
+            ctx.lineTo(width - right, thresholdY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const points = chartPoints.map((point, index) => ({
+                x: left + plotWidth * (MAX_CHART_POINTS - chartPoints.length + index) / (MAX_CHART_POINTS - 1),
+                y: top + plotHeight * (1 - Math.min(point.duration, maxSeconds) / maxSeconds),
+                item: point
+            }));
+            const fill = ctx.createLinearGradient(0, top, 0, height - bottom);
+            fill.addColorStop(0, "rgba(69,217,232,.22)");
+            fill.addColorStop(1, "rgba(69,217,232,0)");
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, height - bottom);
+            points.forEach(point => ctx.lineTo(point.x, point.y));
+            ctx.lineTo(points[points.length - 1].x, height - bottom);
+            ctx.closePath();
+            ctx.fillStyle = fill;
+            ctx.fill();
+
+            ctx.beginPath();
+            points.forEach((point, index) => {
+                if (index === 0) ctx.moveTo(point.x, point.y);
+                else ctx.lineTo(point.x, point.y);
+            });
+            ctx.strokeStyle = "#45d9e8";
+            ctx.lineWidth = 2;
+            ctx.lineJoin = "round";
+            ctx.shadowColor = "rgba(69,217,232,.5)";
+            ctx.shadowBlur = 7;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            points.forEach(point => {
+                if (point.item.highRisk) {
+                    ctx.beginPath();
+                    ctx.arc(point.x, point.y, 4, 0, Math.PI * 2);
+                    ctx.fillStyle = "#ff647c";
+                    ctx.fill();
+                    ctx.strokeStyle = "rgba(255,100,124,.35)";
+                    ctx.lineWidth = 4;
+                    ctx.stroke();
+                }
+            });
+
+            ctx.textAlign = "left";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillStyle = "#71819a";
+            ctx.fillText("60s ago", left, height - 4);
+            ctx.textAlign = "right";
+            ctx.fillText("now", width - right, height - 4);
+        }
+
+        function recordChartPoint() {
+            const activeDuration = lastReading === 1 ? getClosedDuration(Date.now()) / 1000 : 0;
+            const duration = pendingChartClosure === null
+                ? activeDuration
+                : Math.max(activeDuration, pendingChartClosure.duration);
+            const highRisk = drowsinessEpisodes > previousChartEpisodeCount;
+            chartPoints.push({ duration, highRisk });
+            if (pendingChartClosure !== null) pendingChartClosure = null;
+            previousChartEpisodeCount = drowsinessEpisodes;
+            if (chartPoints.length > MAX_CHART_POINTS) chartPoints.shift();
+            drawChart();
+        }
+
+        elements.thresholdInput.addEventListener("change", () => {
+            const value = thresholdSeconds();
+            elements.thresholdInput.value = value.toFixed(1);
+            renderStatus(Date.now());
+            drawChart();
+        });
+        elements.sensitivitySelect.addEventListener("change", () => {
+            const descriptions = {
+                conservative: "Conservative · longer closures and more repeats required",
+                balanced: "Balanced · repeated abnormal closures required",
+                sensitive: "Sensitive · earlier pattern warnings, still requires repetition"
+            };
+            elements.sensitivityHint.textContent = descriptions[elements.sensitivitySelect.value];
+            renderStatus(Date.now());
+            drawChart();
+        });
+        elements.simulateBlink.addEventListener("click", () => runSimulation(async () => {
+            await setSimulatedEyeState(0);
+            await setSimulatedEyeState(1);
+            await wait(450);
+            await setSimulatedEyeState(0);
+        }));
+        elements.simulateClosed.addEventListener("click", () => runSimulation(() => setSimulatedEyeState(1)));
+        elements.simulateOpen.addEventListener("click", () => runSimulation(() => setSimulatedEyeState(0)));
+        elements.simulateRepeated.addEventListener("click", () => runSimulation(async () => {
+            const profile = sensitivityProfiles[elements.sensitivitySelect.value];
+            const cycles = profile.highEvents >= 3 ? profile.highEvents : profile.highEvents + 1;
+            await setSimulatedEyeState(0);
+            for (let i = 0; i < cycles; i++) {
+                await setSimulatedEyeState(1);
+                await wait(effectiveThresholdSeconds() * 1000 + 300);
+                await setSimulatedEyeState(0);
+                if (i < cycles - 1) await wait(450);
+            }
+        }));
+        document.getElementById("resetStats").addEventListener("click", () => {
+            closureCount = 0;
+            prolongedCount = 0;
+            drowsinessEpisodes = 0;
+            longestClosureMs = closedSince === null ? 0 : getClosedDuration(Date.now());
+            lastAlertBannerAt = null;
+            highRiskEpisodeActive = false;
+            activeClosureCountedProlonged = false;
+            sessionStartedAt = Date.now();
+            history.length = 0;
+            closureEvents.length = 0;
+            chartPoints.length = 0;
+            pendingChartClosure = null;
+            previousChartEpisodeCount = 0;
+            elements.closureCount.textContent = "0";
+            elements.prolongedCount.textContent = "0";
+            elements.alertCount.textContent = "0";
+            elements.longestClosure.textContent = `${(longestClosureMs / 1000).toFixed(2)} s`;
+            elements.lastAlert.textContent = "—";
+            elements.lastAlertDate.textContent = "No high-risk event";
+            elements.alertBanner.classList.remove("show", "high-risk");
+            renderHistory();
+            drawChart();
+            renderStatus(Date.now());
+        });
+        document.getElementById("clearHistory").addEventListener("click", () => {
+            history.length = 0;
+            renderHistory();
+        });
+
+        window.addEventListener("resize", drawChart);
+        renderHistory();
+        pollSensor();
+        setInterval(() => { if (!simulationBusy) pollSensor(); }, POLL_INTERVAL_MS);
+        setInterval(() => renderStats(Date.now()), 250);
+        setInterval(recordChartPoint, CHART_INTERVAL_MS);
+    </script>
+</body>
+</html>
